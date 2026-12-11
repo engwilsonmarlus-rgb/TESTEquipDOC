@@ -1211,6 +1211,7 @@ function getSigla(eqName){
   if(n.includes('BANCO CAPACITOR') || n.includes('BANCO CAP'))                   return 'BC';
   if(n.includes('CHAVE'))                                                        return 'CS';
   if(n.includes('CARRO'))                                                        return 'CAR';
+  if(n === 'TSA' || n.includes('TSA '))                                          return 'TSA';
   return 'EQ';
 }
 
