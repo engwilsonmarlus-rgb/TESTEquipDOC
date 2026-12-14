@@ -374,7 +374,7 @@ const DEFAULT_EQUIPMENTS = [
   { name: 'CHAVE MONO/TANDEM/FUSÍVEL', parts: ['PLACA A','PLACA B','PLACA C','PANO','PLACA COD','AT A','AT B','AT C','MI A1','MI A2','MI A3','MI B1','MI B2','MI B3','MI C1','MI C2','MI C3','GANCHO A1','GANCHO A2','GANCHO B1','GANCHO B2','GANCHO C1','GANCHO C2','ELO A','ELO B','ELO C','FICHA'] },
   { name: 'DISJUNTOR', parts: ['AT','CABLAGEM 1','CABLAGEM 2','DIAGRAMA','FICHA','MI A1','MI A2','MI B1','MI B2','MI C1','MI C2','MN','CH','PANO','PLACA COD','PLACA','PNL AB','PNL ED','PNL VD','FASE A(A)','FASE A','FASE B(A)','FASE B','FASE C(A)','FASE C','FECHAMENTO 1','FECHAMENTO 2','ABERTURA 1','ABERTURA 2'] },
   { name: 'TRANSFORMADOR DE CORRENTE', fromFlat: true, groups: [
-    { name: 'TC', parts: ['AT','AT A','AT B','AT C','FICHA','MI A1','MI A2','MI B1','MI B2','MI C1','MI C2','PANO','PLACA','PLACA A','PLACA B','PLACA C','NO A','NO B','NO C','PLACA COD','PLACA DE RELAÇÃO','PNL AB','PNL AT','PNL ED','PNL VD','PNL','SEC A','SEC B','SEC C','SUSPIRO 1','SUSPIRO 2'] },
+    { name: '', parts: ['AT','AT A','AT B','AT C','FICHA','MI A1','MI A2','MI B1','MI B2','MI C1','MI C2','PANO','PLACA','PLACA A','PLACA B','PLACA C','NO A','NO B','NO C','PLACA COD','PLACA DE RELAÇÃO','PNL AB','PNL AT','PNL ED','PNL VD','PNL','SEC A','SEC B','SEC C','SUSPIRO 1','SUSPIRO 2'] },
     { name: 'ICS', parts: ['ICS 1S1-1S2','ICS 1S1-1S3','ICS 1S1-1S4','ICS 2S1-2S2','ICS 2S1-2S3','ICS 2S1-2S4','ICS 3S1-3S2','ICS 3S1-3S3','ICS 3S1-3S4','ICS 1S1-1S2 A','ICS 1S1-1S2 B','ICS 1S1-1S2 C','ICS 1S1-1S3 A','ICS 1S1-1S3 B','ICS 1S1-1S3 C','ICS 1S1-1S4 A','ICS 1S1-1S4 B','ICS 1S1-1S4 C','ICS 2S1-2S2 A','ICS 2S1-2S2 B','ICS 2S1-2S2 C','ICS 2S1-2S3 A','ICS 2S1-2S3 B','ICS 2S1-2S3 C','ICS 2S1-2S4 A','ICS 2S1-2S4 B','ICS 2S1-2S4 C','ICS 3S1-3S2 A','ICS 3S1-3S2 B','ICS 3S1-3S2 C','ICS 3S1-3S3 A','ICS 3S1-3S3 B','ICS 3S1-3S3 C','ICS 3S1-3S4 A','ICS 3S1-3S4 B','ICS 3S1-3S4 C'] }
   ] },
   { name: 'PARA-RAIO', parts: ['AT A','AT B','AT C','FASE A','FASE B','FASE C','FICHA','MI A','MI B','MI C','PANO','PLACA A','PLACA B','PLACA C','PLACA COD'] },
@@ -498,7 +498,7 @@ async function persistEquipments(){
 }
 
 // versão da lista padrão — incremente sempre que mudar DEFAULT_EQUIPMENTS
-const DEFAULTS_VERSION = 23;
+const DEFAULTS_VERSION = 24;
 
 // Converte definição padrão em objeto de equipamento
 function defToEq(d){
@@ -540,8 +540,8 @@ async function loadEquipments(){
           const newParts = newFlat.map(np => {
             let old = existing.parts.find(p => p.name === np.name && (p.group||'') === (np.group||''));
             // equipamento que era plano e ganhou grupos: reaproveita a parte sem grupo de mesmo nome (preserva foto/nota)
-            if(!old && def.fromFlat && np.group){
-              old = existing.parts.find(p => p.name === np.name && !(p.group||''));
+            if(!old && def.fromFlat){
+              old = existing.parts.find(p => p.name === np.name && ['', 'TC'].includes(p.group||''));
             }
             return old ? {...old, group: np.group||''} : np;
           });
@@ -563,6 +563,9 @@ async function loadEquipments(){
     }
   }
 }
+
+// Equipamento misto: partes soltas na raiz + pastas (ex.: TC com pasta ICS)
+function isMixed(eq){ return eq.parts.some(p=>p.group) && eq.parts.some(p=>!p.group); }
 
 // ── NAVEGAÇÃO ─────────────────────────────────────────────────────────────────
 function go(id){
@@ -621,8 +624,8 @@ function goBack(){
     if(S.currentGroup){
       // Voltando de um grupo → vai para tela de grupos
       S.currentGroup = null;
-      renderGroups();
-      go('groups');
+      if(isMixed(S.equipments[S.currentEq])){ renderDetail(); go('detail'); }
+      else { renderGroups(); go('groups'); }
     } else {
       go('home');
     }
@@ -870,7 +873,7 @@ async function saveEditEquipment(){
     go('detail');
   } else {
     const hasGroups = eq.parts.some(p=>p.group);
-    if(hasGroups){ renderGroups(); go('groups'); }
+    if(hasGroups && !isMixed(eq)){ renderGroups(); go('groups'); }
     else { renderDetail(); go('detail'); }
   }
 }
@@ -881,7 +884,7 @@ function openEq(idx){
   S.currentGroup = null;
   const eq = S.equipments[idx];
   const hasGroups = eq.parts.some(p => p.group);
-  if(hasGroups){
+  if(hasGroups && !isMixed(eq)){
     renderGroups();
     go('groups');
   } else {
@@ -941,7 +944,9 @@ async function renderDetail(){
   // Filtra partes pelo grupo atual se estiver num grupo
   const parts = S.currentGroup
     ? eq.parts.map((p,i)=>({...p,_pi:i})).filter(p=>p.group===S.currentGroup)
-    : eq.parts.map((p,i)=>({...p,_pi:i}));
+    : (isMixed(eq)
+        ? eq.parts.map((p,i)=>({...p,_pi:i})).filter(p=>!p.group)
+        : eq.parts.map((p,i)=>({...p,_pi:i})));
 
   const total = parts.length;
   const done  = parts.filter(p=>p.hasPhoto).length;
@@ -958,7 +963,25 @@ async function renderDetail(){
   document.getElementById('gp-pct').textContent = pct+'%';
   document.getElementById('gp-fill').style.width = pct+'%';
 
-  document.getElementById('parts-list').innerHTML = parts.map(part => partCard(part, part._pi)).join('');
+  let folderCards = '';
+  if(!S.currentGroup && isMixed(eq)){
+    const gm = {};
+    eq.parts.forEach(p=>{ if(p.group){ (gm[p.group] = gm[p.group]||[]).push(p); } });
+    folderCards = Object.entries(gm).map(([gName, items])=>{
+      const gDone = items.filter(p=>p.hasPhoto).length;
+      const gPct  = items.length ? Math.round(gDone/items.length*100) : 0;
+      return `<div class="eq-card" onclick="openGroup('${gName}')">
+        <div class="eq-ico" style="font-size:16px">📁</div>
+        <div class="eq-info">
+          <div class="eq-name">${gName}</div>
+          <div class="eq-meta">${items.length} fotos · ${gDone} tiradas · ${gPct}%</div>
+          <div class="eq-pbar"><div class="eq-pfill" style="width:${gPct}%"></div></div>
+        </div>
+        <span style="color:var(--text3);font-size:18px">›</span>
+      </div>`;
+    }).join('');
+  }
+  document.getElementById('parts-list').innerHTML = parts.map(part => partCard(part, part._pi)).join('') + folderCards;
 
   const observer = new IntersectionObserver(async (entries) => {
     for(const entry of entries){
@@ -1074,8 +1097,8 @@ async function deleteAllPhotos(){
   renderHome();
   if(S.currentGroup){
     S.currentGroup = null;
-    renderGroups();
-    go('groups');
+    if(isMixed(eq)){ await renderDetail(); go('detail'); }
+    else { renderGroups(); go('groups'); }
   } else {
     await renderDetail();
   }
@@ -1246,7 +1269,7 @@ async function gerarZip(filename, code, sigla, subFull, dateDisplay){
     const isOsc   = isDisjuntor && oscKeywords.some(k=>part.name.toUpperCase().includes(k));
     const isPolos = isDisjuntor && polosKeywords.some(k=>part.name.toUpperCase().includes(k));
     const b64 = dataUrl.split(',')[1];
-    const grp = (sigla === 'TC' && part.group === 'TC') ? '' : (part.group||''); // grupo 'TC' = raiz do ZIP
+    const grp = part.group||'';
 
     if(part.note){
       const dest = grp ? (isBc && part.group==='CELULAS' ? (() => {
