@@ -375,7 +375,7 @@ const DEFAULT_EQUIPMENTS = [
   { name: 'DISJUNTOR', parts: ['AT','CABLAGEM 1','CABLAGEM 2','DIAGRAMA','FICHA','MI A1','MI A2','MI B1','MI B2','MI C1','MI C2','MN','CH','PANO','PLACA COD','PLACA','PNL AB','PNL ED','PNL VD','FASE A(A)','FASE A','FASE B(A)','FASE B','FASE C(A)','FASE C','FECHAMENTO 1','FECHAMENTO 2','ABERTURA 1','ABERTURA 2'] },
   { name: 'TRANSFORMADOR DE CORRENTE', fromFlat: true, groups: [
     { name: '', parts: ['AT','AT A','AT B','AT C','FICHA','MI A1','MI A2','MI B1','MI B2','MI C1','MI C2','PANO','PLACA','PLACA A','PLACA B','PLACA C','NO A','NO B','NO C','PLACA COD','PLACA DE RELAÇÃO','PNL AB','PNL AT','PNL ED','PNL VD','PNL','SEC A','SEC B','SEC C','SUSPIRO 1','SUSPIRO 2'] },
-    { name: 'ICS', parts: ['ICS 1S1-1S2','ICS 1S1-1S3','ICS 1S1-1S4','ICS 2S1-2S2','ICS 2S1-2S3','ICS 2S1-2S4','ICS 3S1-3S2','ICS 3S1-3S3','ICS 3S1-3S4','ICS 1S1-1S2 A','ICS 1S1-1S2 B','ICS 1S1-1S2 C','ICS 1S1-1S3 A','ICS 1S1-1S3 B','ICS 1S1-1S3 C','ICS 1S1-1S4 A','ICS 1S1-1S4 B','ICS 1S1-1S4 C','ICS 2S1-2S2 A','ICS 2S1-2S2 B','ICS 2S1-2S2 C','ICS 2S1-2S3 A','ICS 2S1-2S3 B','ICS 2S1-2S3 C','ICS 2S1-2S4 A','ICS 2S1-2S4 B','ICS 2S1-2S4 C','ICS 3S1-3S2 A','ICS 3S1-3S2 B','ICS 3S1-3S2 C','ICS 3S1-3S3 A','ICS 3S1-3S3 B','ICS 3S1-3S3 C','ICS 3S1-3S4 A','ICS 3S1-3S4 B','ICS 3S1-3S4 C'] }
+    { name: 'ICS', parts: ['ICS 1S1-1S2 A','ICS 1S1-1S3 A','ICS 1S1-1S4 A','ICS 2S1-2S2 A','ICS 2S1-2S3 A','ICS 2S1-2S4 A','ICS 3S1-3S2 A','ICS 3S1-3S3 A','ICS 3S1-3S4 A','ICS 1S1-1S2 B','ICS 1S1-1S3 B','ICS 1S1-1S4 B','ICS 2S1-2S2 B','ICS 2S1-2S3 B','ICS 2S1-2S4 B','ICS 3S1-3S2 B','ICS 3S1-3S3 B','ICS 3S1-3S4 B','ICS 1S1-1S2 C','ICS 1S1-1S3 C','ICS 1S1-1S4 C','ICS 2S1-2S2 C','ICS 2S1-2S3 C','ICS 2S1-2S4 C','ICS 3S1-3S2 C','ICS 3S1-3S3 C','ICS 3S1-3S4 C'] }
   ] },
   { name: 'PARA-RAIO', parts: ['AT A','AT B','AT C','FASE A','FASE B','FASE C','FICHA','MI A','MI B','MI C','PANO','PLACA A','PLACA B','PLACA C','PLACA COD'] },
   { name: 'TRANSFORMADOR POTENCIAL', parts: ['AT A','AT B','AT C','FICHA','MI A1','MI B1','MI C1','NO A','NO B','NO C','PANO','PLACA A','PLACA B','PLACA C','PLACA COD','PLACA DE RELAÇÕES','PNL AB','PNL AT','PNL ED','PNL VD','PNL','SEC A','SEC B','SEC C','SUSPIRO 1','SUSPIRO 2'] },
@@ -498,7 +498,7 @@ async function persistEquipments(){
 }
 
 // versão da lista padrão — incremente sempre que mudar DEFAULT_EQUIPMENTS
-const DEFAULTS_VERSION = 24;
+const DEFAULTS_VERSION = 25;
 
 // Converte definição padrão em objeto de equipamento
 function defToEq(d){
@@ -537,14 +537,31 @@ async function loadEquipments(){
         const existing = S.equipments.find(e => e.name === def.name);
         const newFlat = defToEq(def).parts;
         if(existing){
-          const newParts = newFlat.map(np => {
-            let old = existing.parts.find(p => p.name === np.name && (p.group||'') === (np.group||''));
+          const oldParts = existing.parts;
+          const keepMap = []; // [índice antigo, índice novo]
+          const newParts = newFlat.map((np, ni) => {
+            let oi = oldParts.findIndex(p => p.name === np.name && (p.group||'') === (np.group||''));
             // equipamento que era plano e ganhou grupos: reaproveita a parte sem grupo de mesmo nome (preserva foto/nota)
-            if(!old && def.fromFlat){
-              old = existing.parts.find(p => p.name === np.name && ['', 'TC'].includes(p.group||''));
+            if(oi < 0 && def.fromFlat){
+              oi = oldParts.findIndex(p => p.name === np.name && ['', 'TC'].includes(p.group||''));
             }
-            return old ? {...old, group: np.group||''} : np;
+            if(oi >= 0){ keepMap.push([oi, ni]); return {...oldParts[oi], group: np.group||''}; }
+            return np;
           });
+          // Fotos ficam gravadas por índice: se a posição mudou ou a parte saiu da lista, reposiciona/remove
+          const moved   = keepMap.filter(([o,n]) => o !== n);
+          const keptOld = new Set(keepMap.map(m => m[0]));
+          const dropped = oldParts.map((_,i)=>i).filter(i => !keptOld.has(i));
+          if(moved.length || dropped.length){
+            const buf = [];
+            for(const [o,n] of moved){
+              const d = await dbGet('photos', photoKey(existing.id, o)).catch(()=>null);
+              buf.push([n, d]);
+            }
+            for(const [o] of moved)  await dbDelete('photos', photoKey(existing.id, o)).catch(()=>{});
+            for(const i of dropped)  await dbDelete('photos', photoKey(existing.id, i)).catch(()=>{});
+            for(const [n, d] of buf) if(d) await dbPut('photos', d, photoKey(existing.id, n));
+          }
           existing.parts = newParts;
           await dbPut('equipments', {
             id: existing.id, name: existing.name,
